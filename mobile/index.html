@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1B5E20" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>FloraSIG — Coleta Florística</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="./css/mobile.css" />
+</head>
+<body>
+  <!-- Cabeçalho -->
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="header-title">🌳 FloraSIG</div>
+      <div class="header-sub" id="active-project-label">Nenhum projeto ativo</div>
+    </div>
+    <button class="gps-pill" id="btn-gps-header" title="Atualizar GPS">
+      <span class="gps-dot"></span>
+      <span id="gps-header-text">GPS ...</span>
+    </button>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="app-main">
+    <!-- ABA 1: PROJETOS -->
+    <section id="tab-projects" class="tab-panel active">
+      <div class="card">
+        <div class="card-title">
+          <span>Meus Projetos</span>
+          <button class="btn btn-primary btn-sm" id="btn-open-new-project">+ Novo Projeto</button>
+        </div>
+        <p style="font-size:13px;color:var(--muted);margin:0;">
+          Cada projeto guarda seu próprio perímetro KML, árvores coletadas e fotos carimbadas 100% offline.
+        </p>
+      </div>
+      <div id="projects-list"></div>
+    </section>
+
+    <!-- ABA 2: MAPA SIG -->
+    <section id="tab-map" class="tab-panel map-panel">
+      <div id="field-map"></div>
+      <div class="map-overlay-top">
+        <div class="map-status-chip" id="map-perimeter-banner">
+          <span id="map-status-text">Ative o GPS ou selecione um projeto com KML</span>
+          <span class="pill pill-neutral" id="map-status-pill">SIG</span>
+        </div>
+        <div class="map-status-chip" id="map-pick-banner" style="display:none;background:#fef3c7;color:#92400e;">
+          <span>Toque no mapa para marcar a posição da árvore</span>
+          <button class="btn btn-sm btn-secondary" id="btn-cancel-pick" style="min-height:28px;">Cancelar</button>
+        </div>
+      </div>
+
+      <div class="map-fab-col">
+        <button class="map-fab" id="btn-map-layer" title="Alternar Satélite / Mapa">🛰️</button>
+        <button class="map-fab" id="btn-map-fit" title="Enquadrar Perímetro KML">⬠</button>
+        <button class="map-fab" id="btn-map-gps" title="Centralizar no GPS">◎</button>
+        <button class="map-fab" id="btn-map-pick" title="Coletar clicando no mapa">📍</button>
+        <button class="map-fab map-fab-primary" id="btn-map-quick-add" title="Nova Árvore na posição atual">+</button>
+      </div>
+    </section>
+
+    <!-- ABA 3: COLETA / FORMULÁRIO -->
+    <section id="tab-collect" class="tab-panel">
+      <div id="collect-no-project" class="card empty-state" style="display:none;">
+        <p>Crie ou selecione um projeto na aba <strong>Projetos</strong> antes de iniciar a coleta.</p>
+        <button class="btn btn-primary" onclick="FloraApp.switchTab('projects')">Ir para Projetos</button>
+      </div>
+
+      <form id="tree-form" style="display:none;">
+        <input type="hidden" id="tree-id" />
+
+        <!-- Bloco 1: Localização & Perímetro -->
+        <div class="card">
+          <div class="card-title">
+            <span id="form-mode-title">Nova Árvore</span>
+            <span class="pill pill-neutral" id="form-code-badge">ARV-001</span>
+          </div>
+
+          <div id="form-perimeter-status" class="status-banner status-neutral">
+            <span>Aguardando coordenada GPS...</span>
+          </div>
+
+          <div class="coord-box" id="form-coord-box">
+            UTM: --<br />
+            GEO: --
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-capture-gps">📡 Capturar GPS</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-pick-on-map">📍 Marcar no Mapa</button>
+          </div>
+
+          <details style="margin-top:8px;">
+            <summary style="font-size:12px;color:var(--muted);cursor:pointer;font-weight:700;">Entrada manual de Lat/Long (opcional)</summary>
+            <div class="grid-2" style="margin-top:8px;">
+              <div class="field" style="margin:0;">
+                <label>Latitude</label>
+                <input type="number" step="any" id="input-lat" placeholder="-15.601400" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label>Longitude</label>
+                <input type="number" step="any" id="input-lon" placeholder="-56.097900" />
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Bloco 2: Identificação Botânica -->
+        <div class="card">
+          <div class="card-title"><span>Identificação e Espécie</span></div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label>Código / Plaqueta</label>
+              <input type="text" id="input-code" placeholder="ARV-001" required />
+            </div>
+            <div class="field">
+              <label>Altura Estimada (m)</label>
+              <input type="number" step="0.1" min="0" id="input-height" placeholder="Ex: 8.5" />
+            </div>
+          </div>
+
+          <div class="field autocomplete-wrap">
+            <label>Nome Popular (busca rápida)</label>
+            <input type="text" id="input-common" autocomplete="off" placeholder="Digite ex: Ipê, Oiti, Mangueira..." required />
+            <div class="autocomplete-list" id="species-suggestions"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field" style="margin:0;">
+              <label>Nome Científico</label>
+              <input type="text" id="input-scientific" placeholder="Ex: Handroanthus..." style="font-style:italic;" />
+            </div>
+            <div class="field" style="margin:0;">
+              <label>Família Botânica</label>
+              <input type="text" id="input-family" placeholder="Ex: Bignoniaceae" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Bloco 3: CAP (Múltiplos Fustes) -->
+        <div class="card">
+          <div class="card-title">
+            <span>CAP — Circunferência (cm)</span>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-add-stem">+ Fuste</button>
+          </div>
+          <div id="stems-container"></div>
+          <div class="dendro-summary">
+            <div>
+              <strong id="summary-cap-eq">0,0 cm</strong>
+              <span>CAP Equiv.</span>
+            </div>
+            <div>
+              <strong id="summary-dap-eq">0,0 cm</strong>
+              <span>DAP Equiv.</span>
+            </div>
+            <div>
+              <strong id="summary-basal">0,0000 m²</strong>
+              <span>Área Basal</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bloco 4: Fitossanidade & Observações -->
+        <div class="card">
+          <div class="card-title"><span>Fitossanidade e Observações</span></div>
+          <div class="field">
+            <label>Estado Fitossanitário</label>
+            <select id="input-health"></select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>Observações de Campo</label>
+            <textarea id="input-notes" placeholder="Ex: Conflito com fiação, raízes aflorando, galhos secos, necessidade de poda..."></textarea>
+          </div>
+        </div>
+
+        <!-- Bloco 5: Fotos com Carimbo -->
+        <div class="card">
+          <div class="card-title">
+            <span>Fotos Carimbadas</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--primary);text-transform:none;">
+              <input type="checkbox" id="chk-stamp" checked style="width:18px;height:18px;min-height:0;" />
+              Carimbar coord.
+            </label>
+          </div>
+          <div class="btn-row">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+              📷 Tirar Foto
+              <input type="file" id="input-camera" accept="image/*" capture="environment" style="display:none;" />
+            </label>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+              🖼️ Galeria
+              <input type="file" id="input-gallery" accept="image/*" multiple style="display:none;" />
+            </label>
+          </div>
+          <div class="photo-thumbs" id="form-photos-grid"></div>
+        </div>
+
+        <!-- Salvar / Limpar -->
+        <div class="btn-row" style="margin-bottom:20px;">
+          <button type="button" class="btn btn-secondary" id="btn-reset-form">Limpar</button>
+          <button type="submit" class="btn btn-primary" style="flex:2;" id="btn-save-tree">💾 Salvar Indivíduo</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ABA 4: LISTA DE ÁRVORES -->
+    <section id="tab-list" class="tab-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box"><strong id="kpi-total">0</strong><span>Total</span></div>
+        <div class="kpi-box"><strong id="kpi-inside" style="color:var(--inside);">0</strong><span>Dentro KML</span></div>
+        <div class="kpi-box"><strong id="kpi-outside" style="color:var(--outside);">0</strong><span>Fora KML</span></div>
+      </div>
+
+      <div class="filter-chips" id="list-filters">
+        <button class="chip active" data-filter="all">Todas</button>
+        <button class="chip" data-filter="inside">Dentro do Perímetro</button>
+        <button class="chip" data-filter="outside">Fora do Perímetro</button>
+      </div>
+
+      <div class="field">
+        <input type="search" id="list-search" placeholder="Filtrar por código, espécie ou observação..." />
+      </div>
+
+      <div id="trees-list"></div>
+    </section>
+
+    <!-- ABA 5: EXPORTAR & OFFLINE -->
+    <section id="tab-export" class="tab-panel">
+      <div class="card">
+        <div class="card-title"><span>Exportar Pacote Offline (.ZIP)</span></div>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">
+          Gera um único arquivo <strong>.zip</strong> pronto para transferir ao PC (cabo USB, Drive ou WhatsApp) e abrir no <strong>FloraSIG Desktop</strong> para gerar o relatório Word (.docx).
+        </p>
+        <div id="export-summary" style="font-size:13px;line-height:1.6;margin-bottom:12px;"></div>
+        <button class="btn btn-primary btn-block" id="btn-export-zip">📦 Gerar e Baixar Pacote .ZIP</button>
+        <div class="progress-bar-wrap" id="zip-progress-wrap">
+          <div class="progress-bar-fill" id="zip-progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Mapa Base Offline (Pré-cache KML)</span></div>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">
+          Antes de ir a campo sem sinal, salve as imagens de satélite/mapa da área do perímetro KML na memória do celular.
+        </p>
+        <button class="btn btn-outline btn-block" id="btn-cache-tiles">🗺️ Baixar Mapa do Perímetro Offline</button>
+        <div class="progress-bar-wrap" id="tile-progress-wrap">
+          <div class="progress-bar-fill" id="tile-progress-fill"></div>
+        </div>
+        <div id="tile-cache-status" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Importar / Atualizar Perímetro KML</span></div>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">
+          Ao trocar o KML do projeto ativo, todas as árvores já coletadas são recalculadas automaticamente (Dentro / Fora).
+        </p>
+        <label class="btn btn-amber btn-block" style="cursor:pointer;">
+          📂 Carregar Arquivo .KML / .GeoJSON
+          <input type="file" id="input-update-kml" accept=".kml,.geojson,.json,.xml" style="display:none;" />
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <!-- Navegação Inferior -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="projects">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>Projetos</span>
+    </button>
+    <button class="nav-btn" data-tab="map">
+      <svg viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+      <span>Mapa</span>
+    </button>
+    <button class="nav-btn collect-highlight" data-tab="collect">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span>Coletar</span>
+    </button>
+    <button class="nav-btn" data-tab="list">
+      <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+      <span>Lista</span>
+    </button>
+    <button class="nav-btn" data-tab="export">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>Exportar</span>
+    </button>
+  </nav>
+
+  <!-- Modal Novo / Editar Projeto -->
+  <div class="modal-backdrop" id="modal-project">
+    <div class="modal-box">
+      <h3 style="margin:0 0 12px 0;color:var(--primary-dark);" id="modal-project-title">Novo Projeto de Levantamento</h3>
+      <form id="project-form">
+        <input type="hidden" id="proj-id" />
+        <div class="field">
+          <label>Nome do Projeto / Processo *</label>
+          <input type="text" id="proj-name" placeholder="Ex: Levantamento Parque das Águas" required />
+        </div>
+        <div class="field">
+          <label>Local / Município</label>
+          <input type="text" id="proj-location" placeholder="Ex: Cuiabá - MT" />
+        </div>
+        <div class="field">
+          <label>Responsável Técnico</label>
+          <input type="text" id="proj-tech" placeholder="Nome / CREA ou CRBio" />
+        </div>
+        <div class="field">
+          <label>Perímetro do Projeto (.KML ou .GeoJSON)</label>
+          <input type="file" id="proj-kml" accept=".kml,.geojson,.json,.xml" />
+          <div id="proj-kml-info" style="font-size:12px;color:var(--primary);margin-top:4px;"></div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-close-project-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Projeto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./js/geo.js"></script>
+  <script src="./js/species-db.js"></script>
+  <script src="./js/zip-engine.js"></script>
+  <script src="./js/db.js"></script>
+  <script src="./js/photo-stamp.js"></script>
+  <script src="./js/map-controller.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
