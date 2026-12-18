@@ -1,7 +1,7 @@
 /**
  * FloraSIG — Service Worker (Offline-First + Cache de Tiles de Mapa)
  */
-const APP_CACHE = 'flora-sig-app-v1';
+const APP_CACHE = 'flora-sig-app-v2';
 const TILE_CACHE = 'flora-sig-tiles-v1';
 
 const APP_ASSETS = [

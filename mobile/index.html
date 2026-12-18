@@ -185,19 +185,23 @@
             <span>Fotos Carimbadas</span>
             <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--primary);text-transform:none;">
               <input type="checkbox" id="chk-stamp" checked style="width:18px;height:18px;min-height:0;" />
-              Carimbar coord.
+              Carimbar coord. e data
             </label>
           </div>
           <div class="btn-row">
-            <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-take-photo">
               📷 Tirar Foto
-              <input type="file" id="input-camera" accept="image/*" capture="environment" style="display:none;" />
-            </label>
+            </button>
+            <input type="file" id="input-camera" accept="image/*" capture="environment" style="display:none;" />
             <label class="btn btn-outline btn-sm" style="cursor:pointer;">
               🖼️ Galeria
               <input type="file" id="input-gallery" accept="image/*" multiple style="display:none;" />
             </label>
           </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:8px;">
+            <input type="checkbox" id="chk-save-device" checked style="width:16px;height:16px;min-height:0;" />
+            Salvar cópia carimbada em Documentos/FloraSIG/Fotos
+          </label>
           <div class="photo-thumbs" id="form-photos-grid"></div>
         </div>
 
@@ -321,6 +325,14 @@
           <button type="submit" class="btn btn-primary">Salvar Projeto</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal Visualizar Foto Carimbada em Tela Cheia -->
+  <div class="modal-backdrop" id="modal-photo-preview">
+    <div class="photo-preview-box">
+      <button type="button" class="photo-preview-close" id="btn-close-photo-preview">✕ Fechar</button>
+      <img id="photo-preview-img" src="" alt="Foto carimbada" />
     </div>
   </div>
 

@@ -483,9 +483,83 @@
   }
 
   // ==================== FOTOS COM CARIMBO ====================
-  async function handlePhotoFiles(fileList) {
-    if (!fileList || fileList.length === 0) return;
+  async function ensureCoordsBeforePhoto() {
+    if (state.formCoords.lat != null && state.formCoords.lon != null) return;
+    if (state.gps.lat != null && state.gps.lon != null) {
+      setFormCoordinates(state.gps.lat, state.gps.lon, state.gps.accuracy, 'gps');
+      return;
+    }
+    try {
+      const g = await Promise.race([
+        requestSingleGPS(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3500))
+      ]);
+      if (g && g.lat != null) {
+        setFormCoordinates(g.lat, g.lon, g.accuracy, 'gps');
+      }
+    } catch (e) {
+      // Prossegue mesmo se GPS estiver indisponível no momento
+    }
+  }
+
+  async function takeNativePhoto() {
+    if (!state.activeProject) {
+      showToast('Selecione um projeto primeiro.');
+      return;
+    }
+    await ensureCoordsBeforePhoto();
+
+    const cap = window.Capacitor;
+    if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && cap.Plugins && cap.Plugins.Camera) {
+      try {
+        const photo = await cap.Plugins.Camera.getPhoto({
+          source: 'CAMERA',
+          resultType: 'dataUrl',
+          quality: 92,
+          correctOrientation: true,
+          allowEditing: false,
+          saveToGallery: false
+        });
+        if (photo && photo.dataUrl) {
+          await processAndAddPhoto(photo.dataUrl);
+        }
+      } catch (err) {
+        const msg = String(err && err.message ? err.message : err || '');
+        if (!/cancel/i.test(msg)) {
+          showToast('Erro ao abrir câmera: ' + msg, 3500);
+        }
+      }
+    } else {
+      // Fallback navegador / PWA
+      $('input-camera').click();
+    }
+  }
+
+  async function saveStampedCopyToDevice(blob, fileName) {
+    const chk = $('chk-save-device');
+    if (chk && !chk.checked) return false;
+    const cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform() || !cap.Plugins || !cap.Plugins.Filesystem) {
+      return false;
+    }
+    try {
+      const base64Data = await blobToBase64(blob);
+      const projFolder = sanitizeFilename(state.activeProject ? state.activeProject.name : 'Projeto');
+      await cap.Plugins.Filesystem.writeFile({
+        path: `FloraSIG/Fotos/${projFolder}/${fileName}`,
+        data: base64Data,
+        directory: 'DOCUMENTS',
+        recursive: true
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function processAndAddPhoto(source) {
     if (!state.activeProject) return;
+    await ensureCoordsBeforePhoto();
 
     const caps = getFormCaps();
     const dendro = FloraGeo.calcDendrometry(caps);
@@ -493,42 +567,52 @@
       ? FloraGeo.checkPointInPerimeter(state.formCoords.lat, state.formCoords.lon, state.activeProject.perimeter)
       : { status: 'no_perimeter' };
 
-    showToast('Processando e carimbando foto...');
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
-      try {
-        const stamped = await FloraPhotoStamp.stampPhoto(file, {
-          applyStamp: $('chk-stamp').checked,
-          projectName: state.activeProject.name,
-          datum: state.activeProject.datum || 'SIRGAS 2000',
-          code: $('input-code').value.trim() || 'ARV',
-          commonName: $('input-common').value.trim() || 'Espécie n/i',
-          scientificName: $('input-scientific').value.trim(),
-          lat: state.formCoords.lat,
-          lon: state.formCoords.lon,
-          accuracyM: state.formCoords.accuracy,
-          perimeterStatus: check.status,
-          capSummary: caps.length ? `${caps.join('/')} cm (DAP ${dendro.dapEqCm}cm)` : '',
-          heightM: $('input-height').value ? parseFloat($('input-height').value) : null,
-          health: $('input-health').value,
-          timestamp: new Date().toISOString()
-        });
+    showToast('Carimbando coordenadas, data e hora na foto...');
+    try {
+      const stamped = await FloraPhotoStamp.stampPhoto(source, {
+        applyStamp: $('chk-stamp').checked,
+        projectName: state.activeProject.name,
+        datum: state.activeProject.datum || 'SIRGAS 2000',
+        code: $('input-code').value.trim() || 'ARV',
+        commonName: $('input-common').value.trim() || 'Espécie n/i',
+        scientificName: $('input-scientific').value.trim(),
+        lat: state.formCoords.lat,
+        lon: state.formCoords.lon,
+        accuracyM: state.formCoords.accuracy,
+        perimeterStatus: check.status,
+        capSummary: caps.length ? `${caps.join('/')} cm (DAP ${dendro.dapEqCm}cm)` : '',
+        heightM: $('input-height').value ? parseFloat($('input-height').value) : null,
+        health: $('input-health').value,
+        timestamp: new Date().toISOString()
+      });
 
-        const codeSafe = sanitizeFilename($('input-code').value.trim() || 'ARV');
-        const idx = state.pendingPhotos.length + 1;
-        state.pendingPhotos.push({
-          fileName: `${codeSafe}_foto${idx}_${Date.now().toString(36).slice(-4)}.jpg`,
-          blob: stamped.blob,
-          width: stamped.width,
-          height: stamped.height,
-          previewUrl: stamped.dataUrl,
-          revokeUrl: false
-        });
-      } catch (err) {
-        showToast('Erro ao processar foto: ' + err.message);
-      }
+      const codeSafe = sanitizeFilename($('input-code').value.trim() || 'ARV');
+      const idx = state.pendingPhotos.length + 1;
+      const fileName = `${codeSafe}_foto${idx}_${Date.now().toString(36).slice(-4)}.jpg`;
+
+      state.pendingPhotos.push({
+        fileName,
+        blob: stamped.blob,
+        width: stamped.width,
+        height: stamped.height,
+        previewUrl: stamped.dataUrl,
+        revokeUrl: false
+      });
+
+      const savedCopy = await saveStampedCopyToDevice(stamped.blob, fileName);
+      renderFormPhotos();
+      showToast(savedCopy ? '✅ Foto carimbada e salva em Documentos/FloraSIG/Fotos!' : '✅ Foto carimbada com coordenadas e data/hora!');
+    } catch (err) {
+      showToast('Erro ao processar foto: ' + err.message, 3500);
     }
-    renderFormPhotos();
+  }
+
+  async function handlePhotoFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    if (!state.activeProject) return;
+    for (let i = 0; i < fileList.length; i++) {
+      await processAndAddPhoto(fileList[i]);
+    }
   }
 
   function renderFormPhotos() {
@@ -539,7 +623,7 @@
     }
     grid.innerHTML = state.pendingPhotos.map((p, idx) => `
       <div class="photo-thumb">
-        <img src="${p.previewUrl}" alt="Foto ${idx + 1}" />
+        <img src="${p.previewUrl}" alt="Foto ${idx + 1}" onclick="FloraApp.previewPendingPhoto(${idx})" title="Toque para ampliar" />
         <button type="button" class="photo-del-btn" onclick="FloraApp.removePendingPhoto(${idx})">×</button>
       </div>
     `).join('');
@@ -1085,8 +1169,13 @@
     commonInput.addEventListener('blur', () => setTimeout(() => sugBox.classList.remove('open'), 180));
 
     // Fotos
+    $('btn-take-photo').addEventListener('click', takeNativePhoto);
     $('input-camera').addEventListener('change', (e) => { handlePhotoFiles(e.target.files); e.target.value = ''; });
     $('input-gallery').addEventListener('change', (e) => { handlePhotoFiles(e.target.files); e.target.value = ''; });
+    $('btn-close-photo-preview').addEventListener('click', () => $('modal-photo-preview').classList.remove('open'));
+    $('modal-photo-preview').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-photo-preview') $('modal-photo-preview').classList.remove('open');
+    });
 
     $('btn-reset-form').addEventListener('click', () => {
       resetTreeForm();
@@ -1176,6 +1265,12 @@
       await FloraDB.deleteProject(id);
       await loadProjects();
       showToast('Projeto excluído.');
+    },
+    previewPendingPhoto(idx) {
+      const item = state.pendingPhotos[idx];
+      if (!item) return;
+      $('photo-preview-img').src = item.previewUrl;
+      $('modal-photo-preview').classList.add('open');
     },
     removePendingPhoto(idx) {
       const item = state.pendingPhotos[idx];

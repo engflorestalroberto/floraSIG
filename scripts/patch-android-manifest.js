@@ -36,8 +36,16 @@ if (toInsert.length > 0) {
     '<uses-permission android:name="android.permission.INTERNET" />',
     '<uses-permission android:name="android.permission.INTERNET" />\n' + toInsert.join('\n')
   );
-  fs.writeFileSync(manifestPath, xml, 'utf8');
   console.log('Permissões Android adicionadas com sucesso:', toInsert.length);
 } else {
   console.log('Todas as permissões Android já estão presentes.');
 }
+
+if (!xml.includes('android.hardware.camera')) {
+  xml = xml.replace(
+    '<application',
+    '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application'
+  );
+}
+
+fs.writeFileSync(manifestPath, xml, 'utf8');
